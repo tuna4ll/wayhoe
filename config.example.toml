@@ -33,6 +33,7 @@ idle_minutes = 10          # lock + blank after this many idle minutes; 0 = neve
 # x = 0
 # y = 0
 # enabled = true
+# scale = 1.0              # HiDPI scale factor (0.5 - 4.0)
 
 # Spotlight "Ask Claude" (Tahoe-style answers in the search box); ANTHROPIC_API_KEY also works
 # claude_api_key = "sk-ant-..."
@@ -55,3 +56,7 @@ weather_location = ""
 # Up Next widget: .ics files or links (Google/iCloud "secret address in iCal format"),
 # also reads ~/.local/share/wayhoe/calendar.ics
 calendars = []
+
+# Do Not Disturb schedule (24-hour clock; dnd_from = -1 disables)
+dnd_from = -1
+dnd_to = 7
