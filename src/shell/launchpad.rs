@@ -207,7 +207,7 @@ impl Launchpad {
         let cells = self.cells.clone();
         let apps = &self.apps;
         let (hover, query) = (self.hover, self.query.clone());
-        let blink = (self.opened.elapsed().as_millis() / 530) % 2 == 0;
+        let blink = (self.opened.elapsed().as_millis() / 530).is_multiple_of(2);
         self.layer.update(
             hash_of((theme.dark, &query, page, hover, apps.len(), blink, w)),
             full,

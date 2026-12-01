@@ -137,7 +137,7 @@ impl AuthDialog {
             format!("{:?}", self.phase),
             self.user.clone(),
         );
-        let blink = (self.opened.elapsed().as_millis() / 530) % 2 == 0;
+        let blink = (self.opened.elapsed().as_millis() / 530).is_multiple_of(2);
         self.layer.update(
             hash_of((theme.dark, pw, &phase, &lines, blink)),
             self.rect,

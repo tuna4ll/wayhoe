@@ -404,9 +404,7 @@ impl Wayhoe {
         if dx.abs() > dy.abs() && dx.abs() > 120.0 {
             // natural direction: swipe left to go to the desktop on the right
             self.do_action(Action::WorkspaceRel(if dx < 0.0 { 1 } else { -1 }));
-        } else if dy < -90.0 && self.mission.is_none() {
-            self.toggle_mission();
-        } else if dy > 90.0 && self.mission.is_some() {
+        } else if (dy < -90.0 && self.mission.is_none()) || (dy > 90.0 && self.mission.is_some()) {
             self.toggle_mission();
         }
     }

@@ -300,11 +300,9 @@ impl Dock {
                     rc.size.w as f32,
                 );
                 let pix = if it.id == APPS {
-                    res.icon("view-app-grid", px_size)
-                        .or_else(|| res.icon("applications-all", px_size))
+                    super::apps::apps_icon(px_size).map(std::rc::Rc::new)
                 } else if it.id == TRASH {
-                    res.icon("user-trash-full", px_size)
-                        .or_else(|| res.icon("user-trash", px_size))
+                    res.named_icon(&["user-trash-full", "user-trash"], px_size)
                 } else {
                     res.icon(&it.id, px_size)
                 };

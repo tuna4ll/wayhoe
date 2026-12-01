@@ -114,7 +114,7 @@ fn load_image(path: &str, w: u32, h: u32) -> Option<Vec<u8>> {
         .to_rgba8();
     Some(
         img.into_raw()
-            .chunks_exact(4)
+            .as_chunks::<4>().0.iter()
             .flat_map(|p| [p[0], p[1], p[2], 255])
             .collect(),
     )

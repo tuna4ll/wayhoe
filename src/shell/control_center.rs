@@ -22,6 +22,8 @@ pub struct Status {
     pub wifi_on: Option<bool>,
     pub wifi_connected: bool,
     pub wifi_ssid: String,
+    /// connected through a cable, not Wi-Fi
+    pub wired: bool,
     pub bt_on: Option<bool>,
     pub volume: Option<f32>,
     pub muted: bool,
@@ -145,14 +147,18 @@ fn read_status() -> Status {
         for l in o.lines() {
             let f: Vec<&str> = l.split(':').collect();
             if f.len() >= 3 && f[1] == "connected" && (f[0] == "wifi" || f[0] == "ethernet") {
-                s.wifi_connected = true;
-                if f[0] == "wifi" || s.wifi_ssid.is_empty() {
+                if f[0] == "wifi" || !s.wifi_connected {
                     s.wifi_ssid = f[2].to_string();
+                    s.wired = f[0] == "ethernet";
                 }
+                s.wifi_connected = true;
             }
         }
-    } else {
+    } else if let Some(iface) = std::fs::read_to_string("/proc/net/route").ok().as_deref().and_then(default_route) {
+        // no NetworkManager: the interface of the default route
         s.wifi_connected = true;
+        s.wired = !is_wireless(&iface);
+        s.wifi_ssid = iface;
     }
     if let Some(o) = run_tool("bluetoothctl", &["show"]) {
         s.bt_on = o
@@ -198,11 +204,24 @@ fn read_status() -> Status {
     s
 }
 
+/// Interface of the default route in /proc/net/route.
+fn default_route(table: &str) -> Option<String> {
+    table.lines().skip(1).find_map(|l| {
+        let f: Vec<&str> = l.split_whitespace().collect();
+        (f.len() > 1 && f[1] == "00000000").then(|| f[0].to_string())
+    })
+}
+
+fn is_wireless(iface: &str) -> bool {
+    iface.starts_with("wl") || std::path::Path::new("/sys/class/net").join(iface).join("wireless").exists()
+}
+
 /// Background poller; `poke()` forces a refresh soon.
 #[derive(Clone)]
 pub struct StatusPoller {
     pub status: Arc<Mutex<Status>>,
-    poke: Arc<Mutex<Instant>>,
+    /// set by `poke()`, waited on by the poller thread
+    poke: Arc<(Mutex<bool>, std::sync::Condvar)>,
 }
 
 impl StatusPoller {
@@ -211,21 +230,18 @@ impl StatusPoller {
             wifi_connected: true,
             ..Default::default()
         }));
-        let poke = Arc::new(Mutex::new(Instant::now()));
+        let poke = Arc::new((Mutex::new(false), std::sync::Condvar::new()));
         let (s2, p2) = (status.clone(), poke.clone());
         std::thread::Builder::new()
             .name("wayhoe-status".into())
             .spawn(move || loop {
                 let st = read_status();
                 *s2.lock().unwrap() = st;
-                let start = Instant::now();
-                // every 10 s, or sooner after a poke
-                while start.elapsed() < Duration::from_secs(10) {
-                    std::thread::sleep(Duration::from_millis(150));
-                    if *p2.lock().unwrap() > start {
-                        break;
-                    }
-                }
+                // every 10 s, or as soon as poked; asleep in between
+                let (flag, wake) = &*p2;
+                let poked = flag.lock().unwrap();
+                let mut poked = wake.wait_timeout_while(poked, Duration::from_secs(10), |p| !*p).unwrap().0;
+                *poked = false;
             })
             .ok();
         StatusPoller { status, poke }
@@ -236,7 +252,9 @@ impl StatusPoller {
     }
 
     pub fn poke(&self) {
-        *self.poke.lock().unwrap() = Instant::now();
+        let (flag, wake) = &*self.poke;
+        *flag.lock().unwrap() = true;
+        wake.notify_one();
     }
 
     /// MPRIS command on the current player, then refresh.
@@ -479,6 +497,8 @@ impl ControlCenter {
             return CcResult::None;
         }
         match c {
+            // a cable has nothing to switch off here
+            Control::Wifi if st.wired => {}
             Control::Wifi => {
                 let on = st.wifi_on.unwrap_or(false);
                 poller.exec(
@@ -694,6 +714,7 @@ impl ControlCenter {
                     continue;
                 }
                 let (on, label, sub) = match c {
+                    Control::Wifi if st.wired => (true, "Ethernet", st.wifi_ssid.clone()),
                     Control::Wifi => (
                         st.wifi_on.unwrap_or(st.wifi_connected),
                         "Wi-Fi",
@@ -788,6 +809,7 @@ impl ControlCenter {
                     theme.label()
                 };
                 match c {
+                    Control::Wifi if st.wired => super::draw::network_glyph(p, cx, cy, 15.0, gc),
                     Control::Wifi => draw_wifi_glyph(p, cx, cy + 5.0, gc),
                     Control::Bluetooth => draw_bt_glyph(p, cx, cy, gc),
                     Control::Dnd => draw_moon(p, cx, cy, gc, col),
@@ -946,5 +968,18 @@ fn draw_sun(p: &mut resvg::tiny_skia::Pixmap, cx: f32, cy: f32, c: Rgba) {
             1.3,
             c,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn default_route_interface() {
+        let table = "Iface\tDestination\tGateway \tFlags\n\
+                     eth0\t0002A8C0\t00000000\t0001\n\
+                     eth0\t00000000\t0102A8C0\t0003\n";
+        assert_eq!(super::default_route(table).as_deref(), Some("eth0"));
+        assert_eq!(super::default_route("Iface\tDestination\n"), None);
+        assert!(super::is_wireless("wlan0"));
     }
 }

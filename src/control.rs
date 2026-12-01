@@ -140,8 +140,32 @@ impl Wayhoe {
         }
     }
 
+    /// Tells the user what of config.toml was left out, which they would
+    /// otherwise only see as settings that do not take.
+    pub fn report_config(&mut self, problems: Vec<String>) {
+        const ID: u32 = 0x7001_0000;
+        if problems.is_empty() {
+            // fixed: the earlier notice goes
+            self.ui.notifs.close(ID);
+            return;
+        }
+        self.ui.notifs.push(Notification {
+            id: ID,
+            app_name: "Wayhoe".into(),
+            app_icon: "preferences-desktop".into(),
+            summary: "Some settings were left out".into(),
+            body: problems.join("\n"),
+            has_default_action: false,
+            expire: None,
+            created: Instant::now(),
+            wall: chrono::Local::now(),
+            actions: vec![],
+        });
+    }
+
     pub fn reload_config(&mut self) {
-        let new = Config::load();
+        let (new, problems) = Config::load_checked();
+        self.report_config(problems);
         let old = std::mem::replace(&mut self.config, new.clone());
         if old.keyboard_layout != new.keyboard_layout
             || old.keyboard_variant != new.keyboard_variant
@@ -389,7 +413,7 @@ impl Wayhoe {
             let f = self
                 .focus_before_lock
                 .take()
-                .filter(|s| smithay::utils::IsAlive::alive(s));
+                .filter(smithay::utils::IsAlive::alive);
             let kb = self.seat.get_keyboard().unwrap();
             kb.set_focus(self, f, smithay::utils::SERIAL_COUNTER.next_serial());
         }
@@ -403,7 +427,7 @@ impl Wayhoe {
             return;
         }
         self.idle_inhibitors
-            .retain(|s| smithay::utils::IsAlive::alive(s));
+            .retain(smithay::utils::IsAlive::alive);
         let inhibited = self.idle_inhibitors.iter().any(|s| {
             let mut root = s.clone();
             while let Some(p) = smithay::wayland::compositor::get_parent(&root) {

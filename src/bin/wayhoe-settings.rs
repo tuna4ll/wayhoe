@@ -1,4 +1,4 @@
-#![allow(dead_code)]
+#![allow(dead_code, clippy::too_many_arguments, clippy::type_complexity)]
 //! Wayhoe Settings: a System Settings–style app. Edits ~/.config/wayhoe/config.toml;
 //! the compositor picks changes up live.
 #[path = "../shell/apps.rs"]
@@ -1417,7 +1417,7 @@ impl App {
             return;
         };
         // RGBA (premultiplied) -> BGRA
-        for (dst, src) in canvas.chunks_exact_mut(4).zip(pix.data().chunks_exact(4)) {
+        for (dst, src) in canvas.as_chunks_mut::<4>().0.iter_mut().zip(pix.data().as_chunks::<4>().0) {
             dst[0] = src[2];
             dst[1] = src[1];
             dst[2] = src[0];
@@ -1462,11 +1462,7 @@ impl App {
                     self.apply(hit, x);
                 }
             }
-            PointerEventKind::Release { .. } => {
-                if self.drag.take().is_some() {
-                    self.save();
-                }
-            }
+            PointerEventKind::Release { .. } if self.drag.take().is_some() => self.save(),
             _ => {}
         }
     }

@@ -255,12 +255,11 @@ impl Wayhoe {
                 }
                 k if k.len() == 1 => {
                     let c = k.chars().next()?.to_ascii_lowercase();
-                    let row = "qwertyuiop"
+                    "qwertyuiop"
                         .find(c)
                         .map(|i| 16 + i as u32)
                         .or_else(|| "asdfghjkl".find(c).map(|i| 30 + i as u32))
-                        .or_else(|| "zxcvbnm".find(c).map(|i| 44 + i as u32))?;
-                    row
+                        .or_else(|| "zxcvbnm".find(c).map(|i| 44 + i as u32))?
                 }
                 _ => return None,
             })

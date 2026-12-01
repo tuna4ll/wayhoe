@@ -192,7 +192,7 @@ pub fn activate(addr: &Address, id: i32) -> bool {
     let bus = bus.to_string();
     std::thread::spawn(move || {
         if let Ok(conn) = zbus::blocking::Connection::session() {
-            let params: Vec<zbus::zvariant::Value> = target.into_iter().map(|t| zbus::zvariant::Value::from(t)).collect();
+            let params: Vec<zbus::zvariant::Value> = target.into_iter().map(zbus::zvariant::Value::from).collect();
             let platform: HashMap<String, zbus::zvariant::Value> = HashMap::new();
             if let Err(e) = conn.call_method(Some(bus.as_str()), path.as_str(), Some("org.gtk.Actions"), "Activate", &(name.as_str(), params, platform)) {
                 tracing::debug!("GTK action {name}: {e}");

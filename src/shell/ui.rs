@@ -232,7 +232,7 @@ impl Ui {
                 crate::appmenu::about_to_show(self.app_menu_layouts.clone(), addr, node.id);
                 menubar::app_menu_items(&node)
             }
-            None => menubar::items(i, if app.is_empty() { "Finder" } else { &app }, has_window, &self.cmd_glyph),
+            None => menubar::items(i, if app.is_empty() { menubar::DESKTOP } else { &app }, has_window, &self.cmd_glyph),
         };
         self.menu = Some(DropMenu::new(&self.res, i, x, MENUBAR_H + 2, items));
         self.cc = None;

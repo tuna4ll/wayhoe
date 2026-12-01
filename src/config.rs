@@ -1,7 +1,9 @@
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-/// `~/.config/wayhoe/config.toml`. Every field is optional.
+/// `~/.config/wayhoe/config.toml`, over a distribution's defaults in
+/// `/etc/xdg/wayhoe/config.toml` (each of `$XDG_CONFIG_DIRS`). Every field is
+/// optional.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Config {
@@ -154,6 +156,12 @@ impl Default for Config {
     }
 }
 
+/// The system-wide files, most important first.
+fn system_paths() -> Vec<PathBuf> {
+    let dirs = std::env::var("XDG_CONFIG_DIRS").ok().filter(|d| !d.is_empty()).unwrap_or_else(|| "/etc/xdg".into());
+    dirs.split(':').filter(|d| !d.is_empty()).map(|d| PathBuf::from(d).join("wayhoe/config.toml")).collect()
+}
+
 pub fn config_path() -> PathBuf {
     let base = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
@@ -170,14 +178,49 @@ impl Config {
     }
 
     pub fn load() -> Self {
-        let path = config_path();
-        match std::fs::read_to_string(&path) {
-            Ok(text) => toml::from_str(&text).unwrap_or_else(|err| {
-                tracing::error!("{}: {err}; using defaults", path.display());
-                Config::default()
-            }),
-            Err(_) => Config::default(),
+        Self::load_checked().0
+    }
+
+    /// The config, and what of the files had to be left out: a setting whose
+    /// value is not one Wayhoe takes is skipped, not the whole file with it.
+    pub fn load_checked() -> (Self, Vec<String>) {
+        // XDG_CONFIG_DIRS lists the most important first; the user's file wins
+        let mut files: Vec<(String, PathBuf)> = system_paths().into_iter().rev().map(|p| (p.display().to_string(), p)).collect();
+        files.push(("config.toml".into(), config_path()));
+        let texts: Vec<(String, String)> = files
+            .into_iter()
+            .filter_map(|(name, p)| Some((name, std::fs::read_to_string(p).ok()?)))
+            .collect();
+        Self::merge(&texts)
+    }
+
+    /// `texts` are (name, contents), later ones over earlier ones.
+    fn merge(texts: &[(String, String)]) -> (Self, Vec<String>) {
+        let mut merged = toml::Table::new();
+        let mut problems = vec![];
+        let first_line = |e: &dyn std::fmt::Display| e.to_string().lines().next().unwrap_or_default().to_string();
+        for (name, text) in texts {
+            let table = match text.parse::<toml::Table>() {
+                Ok(t) => t,
+                Err(e) => {
+                    problems.push(format!("{name}: {}", first_line(&e)));
+                    continue;
+                }
+            };
+            for (key, value) in table {
+                let alone = toml::Table::from_iter([(key.clone(), value.clone())]);
+                match toml::Value::Table(alone).try_into::<Config>() {
+                    Ok(_) => {
+                        merged.insert(key, value);
+                    }
+                    Err(e) => problems.push(format!("{name}: {key}: {}", first_line(&e))),
+                }
+            }
         }
+        for p in &problems {
+            tracing::error!("config: {p}");
+        }
+        (toml::Value::Table(merged).try_into().unwrap_or_default(), problems)
     }
 
     /// "dark", or "auto" after sunset (19:00-07:00).
@@ -188,25 +231,6 @@ impl Config {
             return !(7..19).contains(&h);
         }
         self.theme.eq_ignore_ascii_case("dark")
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn partial_config_keeps_defaults() {
-        let c: super::Config = toml::from_str("theme = \"dark\"\ndock = [\"firefox\"]").unwrap();
-        assert!(c.dark());
-        assert_eq!(c.dock, vec!["firefox"]);
-        assert_eq!(c.keyboard_layout, "tr");
-    }
-
-    #[test]
-    fn output_modes() {
-        let c: super::Config =
-            toml::from_str("[[outputs]]\nname = \"DP-1\"\nmode = \"2560x1440@143.9\"").unwrap();
-        assert_eq!(c.outputs[0].parse_mode(), Some((2560, 1440, Some(144))));
-        assert!(c.outputs[0].enabled);
     }
 }
 
@@ -230,5 +254,41 @@ pub fn save_key(key: &str, value: toml::Value) {
             }
         }
         Err(e) => tracing::warn!("config: {e}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn user_file_over_system_file_and_bad_settings_skipped() {
+        let files = [
+            ("system".to_string(), "terminal = \"kitty\"\ndock = [\"kitty\"]\n".to_string()),
+            ("user".to_string(), "dock = [\"firefox\"]\ndock_icon_size = \"big\"\ntheme = \"dark\"\n".to_string()),
+        ];
+        let (c, problems) = super::Config::merge(&files);
+        assert_eq!(c.terminal, "kitty");
+        assert_eq!(c.dock, vec!["firefox"]);
+        assert!(c.dark());
+        assert_eq!(c.dock_icon_size, super::Config::default().dock_icon_size);
+        assert_eq!(problems.len(), 1);
+        assert!(problems[0].starts_with("user: dock_icon_size: "), "{problems:?}");
+        let (_, problems) = super::Config::merge(&[("user".into(), "theme = \"dark".into())]);
+        assert!(problems[0].starts_with("user: TOML parse error"), "{problems:?}");
+    }
+
+    #[test]
+    fn partial_config_keeps_defaults() {
+        let c: super::Config = toml::from_str("theme = \"dark\"\ndock = [\"firefox\"]").unwrap();
+        assert!(c.dark());
+        assert_eq!(c.dock, vec!["firefox"]);
+        assert_eq!(c.keyboard_layout, "tr");
+    }
+
+    #[test]
+    fn output_modes() {
+        let c: super::Config =
+            toml::from_str("[[outputs]]\nname = \"DP-1\"\nmode = \"2560x1440@143.9\"").unwrap();
+        assert_eq!(c.outputs[0].parse_mode(), Some((2560, 1440, Some(144))));
+        assert!(c.outputs[0].enabled);
     }
 }

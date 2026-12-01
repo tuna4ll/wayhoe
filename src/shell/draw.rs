@@ -102,6 +102,19 @@ pub fn stroke_rrect(p: &mut Pixmap, x: f32, y: f32, w: f32, h: f32, r: f32, widt
     }
 }
 
+/// Wired network glyph, `s` wide around (cx, cy): one box linked to two.
+pub fn network_glyph(p: &mut Pixmap, cx: f32, cy: f32, s: f32, c: Rgba) {
+    let b = s * 0.34;
+    let w = (s * 0.11).max(1.2);
+    line(p, cx, cy - s * 0.25, cx, cy, w, c);
+    line(p, cx - s * 0.33, cy, cx + s * 0.33, cy, w, c);
+    for x in [cx - s * 0.33, cx + s * 0.33] {
+        line(p, x, cy, x, cy + s * 0.2, w, c);
+        fill_rrect(p, x - b / 2.0, cy + s * 0.5 - b, b, b, b * 0.25, c);
+    }
+    fill_rrect(p, cx - b / 2.0, cy - s * 0.5, b, b, b * 0.25, c);
+}
+
 pub fn fill_circle(p: &mut Pixmap, cx: f32, cy: f32, r: f32, c: Rgba) {
     if let Some(path) = PathBuilder::from_circle(cx, cy, r) {
         p.fill_path(
@@ -220,7 +233,7 @@ impl Fonts {
             hs.into_iter().map(|h| h.join().expect("font loader panicked")).collect()
         });
         Fonts {
-            fonts: fonts.try_into().ok().expect("four font weights"),
+            fonts: fonts.try_into().expect("four font weights"),
             cache: Default::default(),
         }
     }

@@ -273,7 +273,7 @@ impl Lock {
             .unwrap_or('?')
             .to_uppercase()
             .to_string();
-        let blink = (self.opened.elapsed().as_millis() / 530) % 2 == 0;
+        let blink = (self.opened.elapsed().as_millis() / 530).is_multiple_of(2);
         self.bottom.update(
             hash_of((pw_len, format!("{phase:?}"), shake, blink)),
             bottom,

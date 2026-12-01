@@ -198,14 +198,13 @@ fn raw_app_id(w: &Window) -> String {
         return x.class();
     }
     w.toplevel()
-        .map(|t| {
+        .and_then(|t| {
             smithay::wayland::compositor::with_states(t.wl_surface(), |s| {
                 s.data_map
                     .get::<smithay::wayland::shell::xdg::XdgToplevelSurfaceData>()
                     .and_then(|d| d.lock().unwrap().app_id.clone())
             })
         })
-        .flatten()
         .unwrap_or_default()
 }
 
@@ -214,14 +213,13 @@ pub fn title(w: &Window) -> String {
         return x.title();
     }
     w.toplevel()
-        .map(|t| {
+        .and_then(|t| {
             smithay::wayland::compositor::with_states(t.wl_surface(), |s| {
                 s.data_map
                     .get::<smithay::wayland::shell::xdg::XdgToplevelSurfaceData>()
                     .and_then(|d| d.lock().unwrap().title.clone())
             })
         })
-        .flatten()
         .unwrap_or_default()
 }
 
@@ -621,10 +619,9 @@ impl Wayhoe {
     /// minus layer-shell exclusive zones.
     pub fn usable_area(&self) -> Rectangle<i32, Logical> {
         let geo = self.output_geo();
-        let active = self.active_output();
+        let primary = self.output();
         // only the primary output carries the menu bar and the Dock
-        if active.is_some() && active != self.output() {
-            let o = active.unwrap();
+        if let Some(o) = self.active_output().filter(|o| primary.as_ref() != Some(o)) {
             let zone = layer_map_for_output(&o).non_exclusive_zone();
             return Rectangle::new(zone.loc + geo.loc, zone.size);
         }

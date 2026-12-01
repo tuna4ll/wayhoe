@@ -1,3 +1,5 @@
+// Drawing and rendering code passes many coordinates and nested buffers around.
+#![allow(clippy::too_many_arguments, clippy::type_complexity)]
 mod actions;
 mod appmenu;
 mod backend;
@@ -146,6 +148,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let display: Display<Wayhoe> = Display::new()?;
     let handle = event_loop.handle();
     let mut state = Wayhoe::new(handle.clone(), event_loop.get_signal(), display, nested);
+    state.report_config(config::Config::load_checked().1);
     state.dark_flag.store(state.config.dark(), std::sync::atomic::Ordering::Relaxed);
     shell::apps::DARK_APPS.store(state.config.dark(), std::sync::atomic::Ordering::Relaxed);
     if greeter {
@@ -306,17 +309,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     message, user, cookie, reply,
                 ));
             }
-            channel::Event::Msg(polkit::Msg::Cancel { cookie }) => {
+            channel::Event::Msg(polkit::Msg::Cancel { cookie })
                 if state
                     .ui
                     .auth
                     .as_ref()
                     .map(|a| a.cookie == cookie)
                     .unwrap_or(false)
-                {
+                => {
                     state.ui.auth = None;
                 }
-            }
             _ => {}
         }})?;
         state.polkit = polkit::start(tx);

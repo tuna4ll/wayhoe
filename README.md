@@ -112,6 +112,11 @@ it replaces how you log in.
 
 Copy `config.example.toml` to `~/.config/wayhoe/config.toml`.
 
+A distribution can set its own defaults in `/etc/xdg/wayhoe/config.toml` (each
+directory of `$XDG_CONFIG_DIRS`); the user's file overrides them setting by
+setting. A setting Wayhoe cannot use is skipped, the rest still apply, and a
+notification says which one it was.
+
 ## Memory
 
 Idle ~160 MB RSS, of which ~57 MB is the NVIDIA driver and ~40 MB shared libraries;

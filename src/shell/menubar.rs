@@ -35,9 +35,13 @@ pub struct MenuBar {
     pub clock: Rectangle<i32, Logical>,
 }
 
+/// The app named in the menu bar while no window has the focus: Wayhoe's own
+/// file manager, which the desktop belongs to.
+pub const DESKTOP: &str = "Files";
+
 /// Menu titles; `app_menus` (the app's own menus) replace File…Help when present.
 pub fn titles(app: &str, app_menus: &[String]) -> Vec<String> {
-    let app = if app.is_empty() { "Finder" } else { app };
+    let app = if app.is_empty() { DESKTOP } else { app };
     // index 0 is the logo
     let mut v = vec![String::new(), app.to_string()];
     if app_menus.is_empty() {
@@ -353,6 +357,7 @@ impl MenuBar {
             width,
             status.wifi_on,
             status.wifi_connected,
+            status.wired,
             status.battery,
             &input_label,
         ));
@@ -418,13 +423,17 @@ impl MenuBar {
                     let lw = f.width(l, 10.0, Weight::Bold);
                     f.draw(p, l, x + (28.0 - lw) / 2.0, 15.5, 10.0, Weight::Bold, fg);
                 }
-                draw_wifi(
-                    p,
-                    wifi.loc.x as f32 + 15.0,
-                    MENUBAR_H as f32 / 2.0 + 6.0,
-                    fg,
-                    status.wifi_on.unwrap_or(true) && status.wifi_connected,
-                );
+                if status.wired {
+                    super::draw::network_glyph(p, wifi.loc.x as f32 + 15.0, MENUBAR_H as f32 / 2.0, 15.0, fg);
+                } else {
+                    draw_wifi(
+                        p,
+                        wifi.loc.x as f32 + 15.0,
+                        MENUBAR_H as f32 / 2.0 + 6.0,
+                        fg,
+                        status.wifi_on.unwrap_or(true) && status.wifi_connected,
+                    );
+                }
                 draw_cc_icon(p, cc.loc.x as f32 + 7.5, MENUBAR_H as f32 / 2.0, fg);
                 f.draw(
                     p,

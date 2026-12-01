@@ -181,7 +181,7 @@ impl IconTheme {
                 }
             }
         }
-        dirs.sort_by(|a, b| b.0.cmp(&a.0));
+        dirs.sort_by_key(|d| std::cmp::Reverse(d.0));
         // only directories that exist (themes list more than they ship)
         dirs.retain(|(_, d)| d.is_dir());
         let pixmaps = data_dirs().into_iter().map(|d| d.join("pixmaps")).filter(|d| d.is_dir()).collect();
@@ -258,7 +258,7 @@ pub fn render_icon(path: &Path, size: u32) -> Option<Pixmap> {
 /// Straight RGBA → premultiplied Pixmap.
 pub fn pixmap_from_rgba(rgba: &[u8], w: u32, h: u32) -> Option<Pixmap> {
     let mut pix = Pixmap::new(w, h)?;
-    for (d, s) in pix.data_mut().chunks_exact_mut(4).zip(rgba.chunks_exact(4)) {
+    for (d, s) in pix.data_mut().as_chunks_mut::<4>().0.iter_mut().zip(rgba.as_chunks::<4>().0) {
         let a = s[3] as u32;
         d[0] = (s[0] as u32 * a / 255) as u8;
         d[1] = (s[1] as u32 * a / 255) as u8;
@@ -279,5 +279,149 @@ mod tests {
         assert!(a.matches("firefox"));
         assert!(a.matches("Firefox"));
         assert!(!a.matches("konsole"));
+    }
+}
+
+/// Whether an app icon is already a tile, a rounded square filling most of its
+/// box as Tahoe-style themes draw them; any other shape gets one (`on_tile`).
+pub fn is_tile(pix: &Pixmap) -> bool {
+    let w = pix.width() as usize;
+    let (mut x0, mut y0, mut x1, mut y1, mut n) = (usize::MAX, usize::MAX, 0, 0, 0usize);
+    for (i, px) in pix.data().as_chunks::<4>().0.iter().enumerate() {
+        if px[3] >= 128 {
+            let (x, y) = (i % w, i / w);
+            (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
+            n += 1;
+        }
+    }
+    if n == 0 {
+        return true;
+    }
+    let (bw, bh) = ((x1 - x0 + 1) as f32, (y1 - y0 + 1) as f32);
+    // a tile's corners are rounded off: a plain square or a picture is not one
+    let inset = ((bw * 0.03) as usize).max(1);
+    let alpha = |x: usize, y: usize| pix.data()[(y * w + x) * 4 + 3];
+    let open_corners = [(x0 + inset, y0 + inset), (x1 - inset, y0 + inset), (x0 + inset, y1 - inset), (x1 - inset, y1 - inset)]
+        .iter()
+        .filter(|&&(x, y)| alpha(x, y) < 128)
+        .count();
+    (0.9..=1.11).contains(&(bw / bh)) && n as f32 / (bw * bh) >= 0.88 && bw * 2.0 >= w as f32 && open_corners >= 3
+}
+
+/// A light rounded tile the size of `size`, for icons drawn on it.
+fn tile(size: u32) -> Option<Pixmap> {
+    use super::draw::tiny_skia::{Color, FillRule, GradientStop, LinearGradient, Paint, Point, SpreadMode, Stroke, Transform};
+    let s = size as f32;
+    let mut out = Pixmap::new(size, size)?;
+    let (m, w) = (s * 0.08, s * 0.84);
+    let path = super::draw::rrect(m, m, w, w, w * 0.225)?;
+    let mut paint = Paint {
+        anti_alias: true,
+        ..Default::default()
+    };
+    // shortcut: the same light tile in the dark appearance too; a dark one needs the icon cache keyed by theme
+    paint.shader = LinearGradient::new(
+        Point::from_xy(0.0, m),
+        Point::from_xy(0.0, m + w),
+        vec![
+            GradientStop::new(0.0, Color::from_rgba8(0xff, 0xff, 0xff, 0xff)),
+            GradientStop::new(1.0, Color::from_rgba8(0xe4, 0xe7, 0xec, 0xff)),
+        ],
+        SpreadMode::Pad,
+        Transform::identity(),
+    )?;
+    out.fill_path(&path, &paint, FillRule::Winding, Transform::identity(), None);
+    paint.set_color(Color::from_rgba8(0, 0, 0, 26));
+    let stroke = Stroke {
+        width: (s / 96.0).max(1.0),
+        ..Default::default()
+    };
+    out.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+    Some(out)
+}
+
+/// `icon` shrunk onto a tile, so that icons of older themes sit in the Dock
+/// and the Apps grid like the rest.
+pub fn on_tile(icon: &Pixmap) -> Option<Pixmap> {
+    use super::draw::tiny_skia::{FilterQuality, PixmapPaint, Transform};
+    let mut out = tile(icon.width())?;
+    let k = 0.62;
+    let off = icon.width() as f32 * (1.0 - k) / 2.0;
+    let paint = PixmapPaint {
+        quality: FilterQuality::Bicubic,
+        ..Default::default()
+    };
+    out.draw_pixmap(0, 0, icon.as_ref(), &paint, Transform::from_row(k, 0.0, 0.0, k, off, off), None);
+    Some(out)
+}
+
+/// An app icon as shown: on a tile unless it is one.
+pub fn tiled(icon: Pixmap) -> Pixmap {
+    if is_tile(&icon) {
+        icon
+    } else {
+        on_tile(&icon).unwrap_or(icon)
+    }
+}
+
+/// The Dock's Apps icon, drawn here rather than taken from a theme, which
+/// rarely has one in this style: nine coloured squares on a tile.
+pub fn apps_icon(size: u32) -> Option<Pixmap> {
+    use super::draw::tiny_skia::{Color, FillRule, Paint, Transform};
+    let mut out = tile(size)?;
+    let s = size as f32;
+    let colors = [0xff5f57u32, 0xfebc2e, 0x28c840, 0x0a84ff, 0x5e5ce6, 0xbf5af2, 0xff9f0a, 0x30d158, 0x64d2ff];
+    let (area, cell) = (s * 0.5, s * 0.5 / 3.0);
+    let dot = cell * 0.74;
+    for (i, c) in colors.iter().enumerate() {
+        let x = (s - area) / 2.0 + (i % 3) as f32 * cell + (cell - dot) / 2.0;
+        let y = (s - area) / 2.0 + (i / 3) as f32 * cell + (cell - dot) / 2.0;
+        let mut paint = Paint {
+            anti_alias: true,
+            ..Default::default()
+        };
+        paint.set_color(Color::from_rgba8((c >> 16) as u8, (c >> 8) as u8, *c as u8, 0xff));
+        let path = super::draw::rrect(x, y, dot, dot, dot * 0.3)?;
+        out.fill_path(&path, &paint, FillRule::Winding, Transform::identity(), None);
+    }
+    Some(out)
+}
+
+#[cfg(test)]
+mod tile_tests {
+    use super::*;
+    use super::super::draw::tiny_skia::{Color, FillRule, Paint, Transform};
+
+    fn shape(f: impl Fn(&mut Pixmap, &Paint)) -> Pixmap {
+        let mut p = Pixmap::new(64, 64).unwrap();
+        let mut paint = Paint::default();
+        paint.set_color(Color::BLACK);
+        f(&mut p, &paint);
+        p
+    }
+
+    #[test]
+    fn tiles_are_told_from_other_shapes() {
+        let square = shape(|p, paint| {
+            let path = super::super::draw::rrect(6.0, 6.0, 52.0, 52.0, 11.0).unwrap();
+            p.fill_path(&path, paint, FillRule::Winding, Transform::identity(), None);
+        });
+        assert!(is_tile(&square));
+        let tall = shape(|p, paint| {
+            let path = super::super::draw::rrect(16.0, 2.0, 32.0, 60.0, 4.0).unwrap();
+            p.fill_path(&path, paint, FillRule::Winding, Transform::identity(), None);
+        });
+        assert!(!is_tile(&tall));
+        let sharp = shape(|p, paint| {
+            p.fill_rect(super::super::draw::tiny_skia::Rect::from_xywh(6.0, 6.0, 52.0, 52.0).unwrap(), paint, Transform::identity(), None);
+        });
+        assert!(!is_tile(&sharp));
+        let round = shape(|p, paint| {
+            let path = super::super::draw::tiny_skia::PathBuilder::from_circle(32.0, 32.0, 28.0).unwrap();
+            p.fill_path(&path, paint, FillRule::Winding, Transform::identity(), None);
+        });
+        assert!(!is_tile(&round));
+        assert!(is_tile(&tiled(round.clone())));
+        assert!(is_tile(&apps_icon(64).unwrap()));
     }
 }

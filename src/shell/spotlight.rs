@@ -150,7 +150,7 @@ impl Spotlight {
         );
         self.rect = rect;
         let (q, results, sel) = (self.query.clone(), self.results.clone(), self.selected);
-        let blink = (self.opened.elapsed().as_millis() / 530) % 2 == 0;
+        let blink = (self.opened.elapsed().as_millis() / 530).is_multiple_of(2);
         self.layer
             .update(hash_of((theme.dark, &q, &results, sel, blink, &answer_lines)), rect, |p| {
                 let f = &res.fonts;

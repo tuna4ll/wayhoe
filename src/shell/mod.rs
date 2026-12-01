@@ -355,9 +355,26 @@ impl Resources {
         for (id, pix) in done {
             // a failed render falls back to the next name in icon()
             if let Some(p) = pix {
+                let p = if self.is_app(&id) { apps::tiled(p) } else { p };
                 cache.insert((id, size), Some(std::rc::Rc::new(p)));
             }
         }
+    }
+
+    /// App icons are put on tiles; others (the Trash, a notification's) not.
+    fn is_app(&self, id: &str) -> bool {
+        id == "wayhoe-settings" || self.app_for(id).is_some()
+    }
+
+    /// The first of `names` the theme has, cached; no generic fallback.
+    pub fn named_icon(&self, names: &[&str], size: u32) -> Option<std::rc::Rc<Pixmap>> {
+        let key = (names.join("\n"), size);
+        if let Some(v) = self.icon_cache.borrow().get(&key) {
+            return v.clone();
+        }
+        let pix = self.icons.load(names, size).map(std::rc::Rc::new);
+        self.icon_cache.borrow_mut().insert(key, pix.clone());
+        pix
     }
 
     pub fn icon(&self, id: &str, size: u32) -> Option<std::rc::Rc<Pixmap>> {
@@ -376,6 +393,7 @@ impl Resources {
         let pix = self
             .icons
             .load(&[&app_icon, id, &lower, "application-x-executable"], size)
+            .map(|p| if self.is_app(id) { apps::tiled(p) } else { p })
             .map(std::rc::Rc::new);
         self.icon_cache.borrow_mut().insert(key, pix.clone());
         pix
